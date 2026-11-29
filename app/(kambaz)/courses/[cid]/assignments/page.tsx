@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { FaPlus, FaSearch } from "react-icons/fa";
 import AssignmentItem from "./AssignmentItem";
+import * as client from "../../client";
 import { useAssignmentsStore, type Assignment } from "../../../store/assignmentsStore";
 import { useAccountContext } from "../../../account/AccountContext";
 
@@ -14,12 +15,29 @@ export default function Assignments() {
   const { currentUser } = useAccountContext();
   const isFaculty = currentUser?.role === "FACULTY";
   const allAssignments = useAssignmentsStore((state) => state.assignments);
+  const setAssignments = useAssignmentsStore((state) => state.setAssignments);
   const deleteAssignment = useAssignmentsStore((state) => state.deleteAssignment);
   const assignments = allAssignments.filter(
     (assignment) => assignment.course === courseId,
   );
   // The assignment waiting for a Yes/No in the delete dialog
   const [toDelete, setToDelete] = useState<Assignment | null>(null);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        setAssignments(await client.findAssignmentsForCourse(courseId));
+      } catch {
+        setAssignments([]);
+      }
+    };
+    load();
+  }, [courseId, setAssignments]);
+
+  const onDeleteAssignment = async (assignmentId: string) => {
+    await client.deleteAssignment(assignmentId);
+    deleteAssignment(assignmentId);
+  };
 
   return (
     <div id="wd-assignments">
@@ -99,8 +117,8 @@ export default function Assignments() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  deleteAssignment(toDelete._id);
+                onClick={async () => {
+                  await onDeleteAssignment(toDelete._id);
                   setToDelete(null);
                 }}
                 className="rounded bg-red-600 px-3 py-1.5 text-sm font-medium text-white"

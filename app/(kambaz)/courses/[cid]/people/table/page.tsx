@@ -1,35 +1,49 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { FaUserCircle } from "react-icons/fa";
 import { emptyUser, useAccountContext, type User } from "../../../../account/AccountContext";
-import { isEnrolled, useEnrollmentsStore } from "../../../../store/enrollmentsStore";
-import { useUsersStore } from "../../../../store/usersStore";
+import * as accountClient from "../../../../account/client";
+import * as coursesClient from "../../../client";
 
 export default function PeopleTable() {
   const { cid } = useParams();
   const courseId = String(cid);
   const { currentUser } = useAccountContext();
   const isFaculty = currentUser?.role === "FACULTY";
-  const users = useUsersStore((state) => state.users);
-  const addUser = useUsersStore((state) => state.addUser);
-  const updateUser = useUsersStore((state) => state.updateUser);
-  const enrollments = useEnrollmentsStore((state) => state.enrollments);
-  const enroll = useEnrollmentsStore((state) => state.enroll);
-  const unenroll = useEnrollmentsStore((state) => state.unenroll);
+  const [enrolled, setEnrolled] = useState<User[]>([]);
   const [user, setUser] = useState<User>(emptyUser);
-  const enrolled = users.filter((usr) => isEnrolled(enrollments, usr._id, courseId));
 
-  // A new person is created and enrolled in this course
-  const addPerson = () => {
-    const newUser = addUser(user);
-    enroll(newUser._id, courseId);
+  const loadPeople = useCallback(async () => {
+    try {
+      setEnrolled(await accountClient.findUsersForCourse(courseId));
+    } catch {
+      setEnrolled([]);
+    }
+  }, [courseId]);
+  useEffect(() => {
+    const load = async () => {
+      await loadPeople();
+    };
+    load();
+  }, [loadPeople]);
+
+  // A new person is created on the server and enrolled in this course
+  const addPerson = async () => {
+    const newUser = await accountClient.createUser(user);
+    await coursesClient.enrollIntoCourse(newUser._id, courseId);
     setUser(emptyUser);
+    await loadPeople();
   };
-  const updatePerson = () => {
-    updateUser(user);
+  const updatePerson = async () => {
+    await accountClient.updateUser(user);
     setUser(emptyUser);
+    await loadPeople();
+  };
+  const deletePerson = async (userId: string) => {
+    await accountClient.deleteUser(userId);
+    await loadPeople();
   };
 
   return (
@@ -106,7 +120,7 @@ export default function PeopleTable() {
                   <button
                     type="button"
                     className="wd-people-delete-click ms-2 rounded bg-red-600 px-2 py-0.5 text-sm text-white"
-                    onClick={() => unenroll(usr._id, courseId)}
+                    onClick={() => deletePerson(usr._id)}
                   >
                     Delete
                   </button>

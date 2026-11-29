@@ -1,28 +1,29 @@
 "use client";
 
 import { create } from "zustand";
-import enrollmentsJson from "../database/enrollments.json";
 
-export type Enrollment = (typeof enrollmentsJson)[number];
+export type Enrollment = {
+  _id: string;
+  user: string;
+  course: string;
+};
 
+// A client cache of the enrollments Express returned; the server is the source of truth
 type EnrollmentsStore = {
   enrollments: Enrollment[];
-  enroll: (userId: string, courseId: string) => void;
+  setEnrollments: (enrollments: Enrollment[]) => void;
+  enroll: (enrollment: Enrollment) => void;
   unenroll: (userId: string, courseId: string) => void;
 };
 
 export const useEnrollmentsStore = create<EnrollmentsStore>((set) => ({
-  enrollments: enrollmentsJson,
-  enroll: (userId, courseId) =>
+  enrollments: [],
+  setEnrollments: (enrollments) => set({ enrollments }),
+  enroll: (enrollment) =>
     set((state) =>
-      state.enrollments.some((e) => e.user === userId && e.course === courseId)
+      isEnrolled(state.enrollments, enrollment.user, enrollment.course)
         ? state
-        : {
-            enrollments: [
-              ...state.enrollments,
-              { _id: crypto.randomUUID(), user: userId, course: courseId },
-            ],
-          },
+        : { enrollments: [...state.enrollments, enrollment] },
     ),
   unenroll: (userId, courseId) =>
     set((state) => ({

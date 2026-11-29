@@ -8,6 +8,7 @@ import Breadcrumb from "./Breadcrumb";
 import { useCoursesStore } from "../../store/coursesStore";
 import { isEnrolled, useEnrollmentsStore } from "../../store/enrollmentsStore";
 import { useAccountContext } from "../../account/AccountContext";
+import * as client from "../client";
 
 export default function CoursesLayout({
   children,
@@ -17,20 +18,50 @@ export default function CoursesLayout({
   const { cid } = useParams();
   const courseId = typeof cid === "string" ? cid : "";
   const courses = useCoursesStore((state) => state.courses);
+  const setCourses = useCoursesStore((state) => state.setCourses);
   const course = courses.find((c) => c._id === courseId);
+  const courseCached = course !== undefined;
   const [showCourseNav, setShowCourseNav] = useState(true);
   const router = useRouter();
   const { currentUser } = useAccountContext();
   const enrollments = useEnrollmentsStore((state) => state.enrollments);
+  const setEnrollments = useEnrollmentsStore((state) => state.setEnrollments);
+  const [enrollmentsLoaded, setEnrollmentsLoaded] = useState(false);
+
+  // After a refresh the caches are empty, so read the course name from Express
+  useEffect(() => {
+    if (courseCached) return;
+    const loadCourses = async () => {
+      try {
+        setCourses(await client.fetchAllCourses());
+      } catch {
+        /* the server may be down; the breadcrumb stays blank */
+      }
+    };
+    loadCourses();
+  }, [courseCached, setCourses]);
+  useEffect(() => {
+    if (!currentUser) return;
+    const loadEnrollments = async () => {
+      try {
+        setEnrollments(await client.fetchEnrollments());
+      } finally {
+        setEnrollmentsLoaded(true);
+      }
+    };
+    loadEnrollments();
+  }, [currentUser, setEnrollments]);
+
   // Signed-out visitors see every course; signed-in users only their enrolled ones
+  const pending = currentUser !== null && !enrollmentsLoaded;
   const allowed =
     !currentUser || isEnrolled(enrollments, currentUser._id, courseId);
 
   useEffect(() => {
-    if (!allowed) router.replace("/dashboard");
-  }, [allowed, router]);
+    if (!pending && !allowed) router.replace("/dashboard");
+  }, [pending, allowed, router]);
 
-  if (!allowed) return null;
+  if (pending || !allowed) return null;
 
   return (
     <div id="wd-courses">

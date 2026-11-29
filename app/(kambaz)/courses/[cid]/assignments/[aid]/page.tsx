@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import * as client from "../../../client";
 import {
   emptyAssignment,
   useAssignmentsStore,
@@ -20,16 +21,36 @@ export default function AssignmentEditor() {
   const router = useRouter();
   const { currentUser } = useAccountContext();
   const isFaculty = currentUser?.role === "FACULTY";
-  const findAssignment = useAssignmentsStore((state) => state.findAssignment);
+  const assignments = useAssignmentsStore((state) => state.assignments);
+  const setAssignments = useAssignmentsStore((state) => state.setAssignments);
   const addAssignment = useAssignmentsStore((state) => state.addAssignment);
   const updateAssignment = useAssignmentsStore((state) => state.updateAssignment);
+  const cached = assignments.find(
+    (a) => a._id === assignmentId && a.course === courseId,
+  );
 
-  // Edit a local draft so Cancel leaves the store untouched
-  const [assignment, setAssignment] = useState<Assignment | undefined>(() => {
-    if (isNew) return { ...emptyAssignment, course: courseId };
-    const found = findAssignment(assignmentId);
-    return found?.course === courseId ? found : undefined;
-  });
+  // Edit a local draft so Cancel leaves the server and the cache untouched
+  const [assignment, setAssignment] = useState<Assignment | undefined>(
+    isNew ? { ...emptyAssignment, course: courseId } : cached,
+  );
+  const [loaded, setLoaded] = useState(isNew || cached !== undefined);
+
+  // Opened directly or after a refresh: read the course's assignments from Express
+  useEffect(() => {
+    if (loaded) return;
+    const load = async () => {
+      try {
+        const list = await client.findAssignmentsForCourse(courseId);
+        setAssignments(list);
+        setAssignment(list.find((a) => a._id === assignmentId));
+      } finally {
+        setLoaded(true);
+      }
+    };
+    load();
+  }, [loaded, courseId, assignmentId, setAssignments]);
+
+  if (!loaded) return null;
 
   if (!assignment) {
     return (
@@ -42,11 +63,16 @@ export default function AssignmentEditor() {
     );
   }
 
-  const save = () => {
+  const save = async () => {
     if (isNew) {
-      addAssignment({ ...assignment, course: courseId });
+      const created = await client.createAssignmentForCourse(courseId, {
+        ...assignment,
+        course: courseId,
+      });
+      addAssignment(created);
     } else {
-      updateAssignment(assignment);
+      const saved = await client.updateAssignment(assignment);
+      updateAssignment(saved);
     }
     router.push(`/courses/${courseId}/assignments`);
   };
